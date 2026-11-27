@@ -196,3 +196,44 @@ python -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest
 .venv/bin/hue-palace --debug run -c config.yaml
 ```
+
+## Troubleshooting log: lost BLE button presses (fixed)
+
+**Symptom.** With a Shelly BLU RC Button 4, about half the presses never reached hue-palace on
+the Pi (DietPi). Switching from the onboard Bluetooth to a USB dongle didn't help. On an Ubuntu
+laptop, `hue-palace list-ble` heard every press.
+
+**Cause.** hue-palace used a normal (active) BlueZ scan. The kernel restarts that scan every
+10.24 s and turns on the adapter's duplicate filter each time. Some adapters filter by MAC
+alone: once they have reported a device, they drop its later adverts until the next restart,
+even if the content changed. The Pi's dongle does this. `btmon` showed `Filter duplicates:
+Enabled` before every restart, and the button got through once per 10-second window. Of 6
+presses 3 s apart, 3 arrived.
+
+**Why Ubuntu worked and DietPi didn't.** The OS wasn't the reason; the adapter was. The
+laptop ran exactly the same active scan with the duplicate filter on. Its experimental
+interfaces were off, so it never used passive mode. But its Intel AX201 passes on an advert
+again when its content changes, and every press changes the BTHome packet id. With the Pi's
+dongle, Ubuntu should lose presses too, and with an adapter like the laptop's the Pi should
+not.
+
+**Fix.**
+1. hue-palace now prefers a **passive** scan through a BlueZ advertisement monitor. While a
+   monitor is registered, the kernel scans continuously and turns the adapter's duplicate
+   filter off. Every press now arrives.
+2. BlueZ only offers advertisement monitors when its experimental interfaces are on, so the
+   Pi needs `Experimental = true` in `/etc/bluetooth/main.conf`. See "Enable passive
+   scanning" above.
+3. The monitor matches the advertising flags (`0x02`, `0x06`, `0x1A`) that nearly every
+   advert carries, as Home Assistant does. hue-palace then picks out the BTHome adverts
+   itself. A pattern on BTHome service data matched nothing on the Pi; we didn't find out
+   why.
+4. `ble.scanning_mode: auto` (the default) falls back to the active scan, with a warning, if
+   passive scanning is unavailable. The status page shows which mode is in use.
+
+**How it was diagnosed**, in case it comes back:
+- `sudo btmon -t | grep -i -E 'Scan Enable|Filter duplicates|<button MAC>'` while pressing
+  the button shows whether each press reaches the adapter, and whether the duplicate filter
+  is on.
+- A small bleak script, run once per pattern, compared a passive scan matching BTHome
+  service data with one matching flags. Only the flags pattern delivered adverts.
