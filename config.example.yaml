@@ -13,6 +13,7 @@ web:
 
 # ble:
 #   adapter: hci0                 # only needed with several Bluetooth adapters
+#   scanning_mode: auto           # auto (default) | passive | active, see README
 
 # Each keyboard is recognised by its Bluetooth MAC address and/or its name.
 # Run `hue-palace list-devices` to see both, and `hue-palace list-devices --watch`

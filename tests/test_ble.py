@@ -123,9 +123,60 @@ async def test_scanner_retries_until_it_starts():
             pass
 
     mgr = BleManager(state.config.ble_buttons, state, lambda *a: None,
-                     scanner_factory=lambda cb, adapter: FakeScanner())
+                     mode="active", scanner_factory=lambda cb, adapter, mode: FakeScanner())
     task = asyncio.create_task(mgr.run())
     await asyncio.sleep(0)
     assert state.ble_scanner["running"] is False and "NotReady" in state.ble_scanner["error"]
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
+
+
+class ModeScanner:
+    """Fake scanner whose start() fails for the modes listed in `failing`."""
+
+    def __init__(self, mode, failing, started):
+        self.mode, self.failing, self.started = mode, failing, started
+
+    async def start(self):
+        if self.mode in self.failing:
+            raise RuntimeError(f"{self.mode} unavailable")
+        self.started.append(self.mode)
+
+    async def stop(self):
+        pass
+
+
+async def run_briefly(mgr):
+    task = asyncio.create_task(mgr.run())
+    for _ in range(5):
+        await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_auto_mode_prefers_passive():
+    state, _, _ = setup(config())
+    started = []
+    mgr = BleManager(state.config.ble_buttons, state, lambda *a: None,
+                     scanner_factory=lambda cb, adapter, mode: ModeScanner(mode, set(), started))
+    await run_briefly(mgr)
+    assert started == ["passive"]
+    assert state.ble_scanner["running"] is True and state.ble_scanner["mode"] == "passive"
+
+
+async def test_auto_mode_falls_back_to_active_and_sticks():
+    state, _, _ = setup(config())
+    started = []
+    mgr = BleManager(state.config.ble_buttons, state, lambda *a: None,
+                     scanner_factory=lambda cb, adapter, mode: ModeScanner(mode, {"passive"}, started))
+    await run_briefly(mgr)
+    assert started == ["active"]
+    assert state.ble_scanner["mode"] == "active"
+    assert mgr.mode == "active"  # later restarts don't retry passive
+
+
+def test_scanning_mode_config():
+    assert config().ble.scanning_mode == "auto"
+    cfg = parse_config({**config().model_dump(mode="json", exclude_none=True),
+                        "ble": {"scanning_mode": "active"}})
+    assert cfg.ble.scanning_mode == "active"

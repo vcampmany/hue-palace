@@ -206,7 +206,7 @@ function renderBle() {
   const pill = $("ble");
   pill.hidden = !sc.enabled;
   pill.className = "pill " + (sc.running ? "ok" : "bad");
-  pill.innerHTML = `<span class="dot"></span>BLE scan · ${sc.running ? "listening" : esc(sc.error || "stopped")}`;
+  pill.innerHTML = `<span class="dot"></span>BLE scan · ${sc.running ? `listening (${esc(sc.mode)})` : esc(sc.error || "stopped")}`;
   $("ble-section").hidden = !snap.ble_buttons.length;
   $("ble-other").hidden = !sc.enabled;
   $("blebuttons").innerHTML = snap.ble_buttons.map((b) => {

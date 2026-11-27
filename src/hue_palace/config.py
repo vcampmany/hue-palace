@@ -199,6 +199,8 @@ class BleButtonConfig(_Strict):
 
 class BleConfig(_Strict):
     adapter: str | None = None  # e.g. "hci0"; default adapter if unset
+    # auto: passive (BlueZ advertisement monitor), falling back to active if unavailable
+    scanning_mode: Literal["auto", "passive", "active"] = "auto"
 
 
 class BridgeConfig(_Strict):

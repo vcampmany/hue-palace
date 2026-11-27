@@ -51,7 +51,10 @@ async def _run(config_path: str) -> int:
     if config.ble_buttons:  # only touch Bluetooth LE when BLE buttons are configured
         from .ble import BleManager
 
-        ble = BleManager(config.ble_buttons, state, hue.submit, adapter=config.ble.adapter)
+        ble = BleManager(
+            config.ble_buttons, state, hue.submit,
+            adapter=config.ble.adapter, mode=config.ble.scanning_mode,
+        )
         tasks.append(asyncio.create_task(ble.run(), name="ble"))
     stopper = asyncio.create_task(stop.wait(), name="stop")
     done, _ = await asyncio.wait([*tasks, stopper], return_when=asyncio.FIRST_COMPLETED)
@@ -114,7 +117,7 @@ def cmd_list_devices(args: argparse.Namespace) -> int:
 
 
 def cmd_list_ble(args: argparse.Namespace) -> int:
-    from .ble import Deduplicator, make_scanner
+    from .ble import Deduplicator, start_scanner
     from .bthome import SERVICE_UUID, BTHomeError, parse
 
     seen: set[str] = set()
@@ -144,8 +147,8 @@ def cmd_list_ble(args: argparse.Namespace) -> int:
             print(f"  {mac.upper()}: {', '.join(parts)}")
 
     async def main() -> None:
-        scanner = make_scanner(on_adv, args.adapter)
-        await scanner.start()
+        scanner, used = await start_scanner(on_adv, args.adapter, args.mode)
+        print(f"Scanning ({used}).")
         try:
             await asyncio.sleep(args.seconds)
         finally:
@@ -203,6 +206,8 @@ def main(argv: list[str] | None = None) -> int:
     p_ble = sub.add_parser("list-ble", help="show BTHome BLE buttons/sensors and their events")
     p_ble.add_argument("-s", "--seconds", type=float, default=30, help="how long to listen (default 30)")
     p_ble.add_argument("--adapter", help="Bluetooth adapter, e.g. hci0")
+    p_ble.add_argument("--mode", choices=["auto", "passive", "active"], default="auto",
+                       help="scanning mode (default auto: passive, else active)")
     p_ble.set_defaults(func=cmd_list_ble)
 
     p_pair = sub.add_parser("pair", help="get an app key from the bridge (press its link button)")

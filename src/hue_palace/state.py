@@ -107,6 +107,7 @@ class AppState:
         }
         self.ble_scanner: dict[str, Any] = {
             "enabled": bool(config.ble_buttons), "running": False, "error": None,
+            "mode": None,
         }
         self.ble_unassigned: dict[str, BleDevice] = {}
         self.log: deque[LogEntry] = deque(maxlen=100)

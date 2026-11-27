@@ -42,9 +42,16 @@ process exits non-zero, and systemd/Docker restarts it.
   releases devices whose reader tasks were cancelled before they started.
 - `bthome.py`: pure BTHome v2 decoder (object size table, button events, AES-CCM decryption
   checked against the bthome.io test vector). Button N = the Nth `0x3A` object in the packet.
-- `ble.py`: `BleManager` runs a bleak scan with no UUID filter and BlueZ `DuplicateData=True`
-  (bleak's default drops identical repeats, which would swallow a second identical press).
-  The watchdog relies on hearing *any* advert, so keep the scan unfiltered. `Deduplicator`
+- `ble.py`: `BleManager` prefers a *passive* scan, which uses a BlueZ advertisement monitor
+  matching BTHome service data and needs `Experimental = true` in bluetoothd's `main.conf`.
+  With a monitor registered, the kernel turns off the controller's duplicate filter. Active
+  discovery restarts every 10.24 s with that filter on, and many adapters then report only
+  one advert per MAC per window, so presses were lost; this was confirmed with btmon.
+  `scanning_mode: auto` falls back to active, with no UUID filter and BlueZ
+  `DuplicateData=True`, because bleak's default drops identical repeats. The fallback then
+  sticks for the life of the process. The active watchdog relies on hearing *any* advert,
+  so keep the active scan unfiltered. The passive watchdog is longer because it only hears
+  BTHome devices. `Deduplicator`
   uses, in order of preference, the encryption counter (which must increase, so replays are
   rejected), then the packet id, then an identical payload within 2 s. Mapping keys have the
   form `button<N>:<event>`, which is also what `record_key` and the UI use.

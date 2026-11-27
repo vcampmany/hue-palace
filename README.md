@@ -162,6 +162,24 @@ bluetoothd, so it needs D-Bus access: the systemd unit adds the `bluetooth` grou
 `compose.yaml` mounts `/run/dbus`. Each press is repeated on air for about a second, and
 duplicates are filtered, so one press triggers one action.
 
+**Enable passive scanning, or presses get lost.** With a normal (active) scan, the kernel
+restarts the scan every 10 seconds and turns on the adapter's duplicate filter. Many
+adapters then pass on only the first advert from each button in every 10-second window, so
+a second press a few seconds later never arrives. Passive scanning uses a BlueZ
+advertisement monitor, which turns that filter off and scans continuously. BlueZ only offers
+it with its experimental interfaces enabled, so do this once on the Pi:
+
+```
+sudo sed -i 's/^#\?\s*Experimental\s*=.*/Experimental = true/' /etc/bluetooth/main.conf
+grep -n '^Experimental' /etc/bluetooth/main.conf   # must print "Experimental = true" under [General]
+sudo systemctl restart bluetooth
+```
+
+The log and the status page then show `BLE scan running (passive)`. If passive scanning is
+unavailable, hue-palace logs a warning and falls back to an active scan. To force a mode, set
+`ble: {scanning_mode: passive}` or `active` in the config, or pass
+`hue-palace list-ble --mode active`.
+
 ### Bluetooth notes
 
 - The Zero 2 W has 2.4 GHz-only Wi-Fi on the same radio as Bluetooth. A few keyboards are
