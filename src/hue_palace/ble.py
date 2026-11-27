@@ -8,7 +8,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, Callable, Literal
 
-from .bthome import SERVICE_UUID, UUID_BYTES, BTHomeError, Packet, parse
+from .bthome import SERVICE_UUID, BTHomeError, Packet, parse
 from .state import BleDevice
 
 if TYPE_CHECKING:
@@ -33,8 +33,11 @@ def make_scanner(
 ) -> Any:
     """Build a bleak scanner.
 
-    "passive" registers a BlueZ advertisement monitor for BTHome service data. While one is
-    registered the kernel scans continuously with the controller's duplicate filter off.
+    "passive" registers a BlueZ advertisement monitor. While one is registered the kernel
+    scans continuously with the controller's duplicate filter off. The monitor matches the
+    advertising flags that nearly every advert carries, the same patterns Home Assistant
+    uses. A SERVICE_DATA_UUID16 pattern for BTHome never matched on the Pi, so filtering
+    for BTHome is done in on_advertisement.
     "active" uses plain discovery, which the kernel restarts every 10.24 s with the
     duplicate filter on. Many adapters then report only the first advert per MAC in each
     window, so a second press a few seconds later is lost.
@@ -48,7 +51,9 @@ def make_scanner(
         from bleak.args.bluez import OrPattern
         from bleak.assigned_numbers import AdvertisementDataType
 
-        bluez["or_patterns"] = [OrPattern(0, AdvertisementDataType.SERVICE_DATA_UUID16, UUID_BYTES)]
+        bluez["or_patterns"] = [
+            OrPattern(0, AdvertisementDataType.FLAGS, bytes([flags])) for flags in (0x02, 0x06, 0x1A)
+        ]
         return BleakScanner(detection_callback=callback, scanning_mode="passive", bluez=bluez)
     # Bleak asks BlueZ to drop repeated identical adverts by default; we need them
     # (two identical presses in a row) and de-duplicate ourselves.
@@ -118,8 +123,8 @@ class BleManager:
     """Runs a BLE scan and turns BTHome button events into actions."""
 
     WATCHDOG_SECONDS = 180  # restart the scan if *nothing at all* was heard for this long
-    # A passive scan only hears BTHome devices, which can be silent for a long time,
-    # so restart it less often.
+    # A passive scan only hears adverts carrying flags. In a quiet spot those can stop
+    # for a long time, so restart it less often.
     PASSIVE_WATCHDOG_SECONDS = 1800
 
     def __init__(
@@ -171,7 +176,7 @@ class BleManager:
                 while time.monotonic() - self._last_any < watchdog:
                     await asyncio.sleep(10)
                 if used == "passive":
-                    log.info("no BTHome advertisements for %ss, re-registering the scan", watchdog)
+                    log.info("no BLE advertisements for %ss, re-registering the scan", watchdog)
                 else:
                     log.warning("no BLE advertisements for %ss, restarting the scan", watchdog)
                     self._set_scanner(False, "no advertisements, restarting scan")
